@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>多目标优化 Pareto Front 可视化工具</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+        
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        
+        .header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+        
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 400px;
+            gap: 20px;
+        }
+        
+        @media (max-width: 1200px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        
+        .card {
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            padding: 24px;
+            margin-bottom: 20px;
+        }
+        
+        .card h2 {
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 1.3rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .card h2::before {
+            content: '';
+            width: 4px;
+            height: 24px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border-radius: 2px;
+        }
+        
+        .chart-container {
+            position: relative;
+            height: 500px;
+        }
+        
+        .control-section {
+            margin-bottom: 25px;
+        }
+        
+        .control-section:last-child {
+            margin-bottom: 0;
+        }
+        
+        .control-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            font-weight: 600;
+            color: #444;
+        }
+        
+        .control-value {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+        }
+        
+        .slider {
+            width: 100%;
+            height: 8px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #e0e0e0;
+            border-radius: 4px;
+            outline: none;
+            cursor: pointer;
+        }
+        
+        .slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 24px;
+            height: 24px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border-radius: 50%;
+            cursor: pointer;
+            box-shadow: 0 2px 10px rgba(102, 126, 234, 0.4);
+            transition: transform 0.2s;
+        }
+        
+        .slider::-webkit-slider-thumb:hover {
+            transform: scale(1.1);
+        }
+        
+        .info-panel {
+            background: linear-gradient(135deg, #f5f7fa, #e4e8ec);
+            border-radius: 12px;
+            padding: 20px;
+            margin-top: 15px;
+        }
+        
+        .info-panel h3 {
+            color: #333;
+            margin-bottom: 15px;
+            font-size: 1rem;
+        }
+        
+        .info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+        
+        .info-item {
+            background: white;
+            padding: 12px;
+            border-radius: 8px;
+            text-align: center;
+        }
+        
+        .info-item .label {
+            font-size: 0.8rem;
+            color: #888;
+            margin-bottom: 4px;
+        }
+        
+        .info-item .value {
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: #667eea;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            width: 100%;
+            margin-top: 10px;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+        
+        .btn-secondary {
+            background: linear-gradient(135deg, #11998e, #38ef7d);
+        }
+        
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 12px;
+            background: #f0f0f0;
+            border-radius: 8px;
+            margin-bottom: 15px;
+        }
+        
+        .status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #4caf50;
+            animation: pulse 2s infinite;
+        }
+        
+        .status-dot.training {
+            background: #ff9800;
+        }
+        
+        .status-dot.error {
+            background: #f44336;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 15px;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.9rem;
+            color: #666;
+        }
+        
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+        }
+        
+        .pareto-line {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            border-radius: 4px;
+        }
+        
+        .non-pareto {
+            background: #ccc;
+        }
+        
+        .highlighted {
+            background: #ff6b6b;
+        }
+        
+        .formula {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.95rem;
+            color: #333;
+            margin-bottom: 15px;
+            line-height: 1.6;
+        }
+        
+        .formula .highlight {
+            color: #667eea;
+            font-weight: bold;
+        }
+        
+        .tooltip {
+            position: absolute;
+            background: rgba(0,0,0,0.85);
+            color: white;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 0.9rem;
+            pointer-events: none;
+            z-index: 100;
+            max-width: 250px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            display: none;
+        }
+        
+        .tooltip::after {
+            content: '';
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            border: 6px solid transparent;
+            border-top-color: rgba(0,0,0,0.85);
+        }
+        
+        .select-container {
+            margin-bottom: 15px;
+        }
+        
+        .select-container label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #444;
+        }
+        
+        .select-container select,
+        .select-container input[type="number"] {
+            width: 100%;
+            padding: 10px 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+        
+        .select-container select:focus,
+        .select-container input[type="number"]:focus {
+            border-color: #667eea;
+        }
+        
+        .training-config {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎯 多目标优化 Pareto Front 可视化工具</h1>
+            <p>基于 Stable-Baselines3 的强化学习多目标优化可视化平台</p>
+        </div>
+        
+        <div class="main-grid">
+            <div>
+                <div class="card">
+                    <h2>Pareto 前沿图</h2>
+                    <div class="formula">
+                        <div><span class="highlight">f1</span> = sin(3πx) + 0.5</div>
+                        <div><span class="highlight">f2</span> = cos(3πx) + 0.5</div>
+                        <div><span class="highlight">Reward</span> = w1 × f1 + w2 × f2</div>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="paretoChart"></canvas>
+                    </div>
+                    <div class="legend">
+                        <div class="legend-item">
+                            <div class="legend-color pareto-line"></div>
+                            <span>Pareto 前沿点</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-color non-pareto"></div>
+                            <span>非前沿点</span>
+                        </div>
+                        <div class="legend-item">
+                            <div class="legend-color highlighted"></div>
+                            <span>当前权重对应点</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div>
+                <div class="card">
+                    <h2>训练控制</h2>
+                    <div class="status-indicator">
+                        <div class="status-dot" id="statusDot"></div>
+                        <span id="statusText">准备就绪</span>
+                    </div>
+                    
+                    <div class="select-container">
+                        <label>强化学习算法</label>
+                        <select id="algorithmSelect">
+                            <option value="PPO">PPO (Proximal Policy Optimization)</option>
+                            <option value="SAC">SAC (Soft Actor-Critic)</option>
+                        </select>
+                    </div>
+                    
+                    <div class="training-config">
+                        <div class="select-container">
+                            <label>训练步数</label>
+                            <input type="number" id="timestepsInput" value="5000" min="1000" max="50000">
+                        </div>
+                        <div class="select-container">
+                            <label>权重组数</label>
+                            <input type="number" id="weightsInput" value="15" min="5" max="50">
+                        </div>
+                    </div>
+                    
+                    <button class="btn" id="trainBtn">开始训练</button>
+                </div>
+                
+                <div class="card">
+                    <h2>权重调整</h2>
+                    <div class="control-section">
+                        <div class="control-label">
+                            <span>目标 1 权重 (w1)</span>
+                            <span class="control-value" id="w1Value">0.50</span>
+                        </div>
+                        <input type="range" class="slider" id="w1Slider" min="0" max="100" value="50">
+                    </div>
+                    
+                    <div class="control-section">
+                        <div class="control-label">
+                            <span>目标 2 权重 (w2)</span>
+                            <span class="control-value" id="w2Value">0.50</span>
+                        </div>
+                        <input type="range" class="slider" id="w2Slider" min="0" max="100" value="50" disabled>
+                    </div>
+                    
+                    <div class="info-panel">
+                        <h3>当前权重对应的优化结果</h3>
+                        <div class="info-grid">
+                            <div class="info-item">
+                                <div class="label">动作 x</div>
+                                <div class="value" id="resultX">-</div>
+                            </div>
+                            <div class="info-item">
+                                <div class="label">综合 Reward</div>
+                                <div class="value" id="resultReward">-</div>
+                            </div>
+                            <div class="info-item">
+                                <div class="label">目标 f1</div>
+                                <div class="value" id="resultF1">-</div>
+                            </div>
+                            <div class="info-item">
+                                <div class="label">目标 f2</div>
+                                <div class="value" id="resultF2">-</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="card">
+                    <h2>Trade-off 说明</h2>
+                    <div style="line-height: 1.8; color: #555;">
+                        <p>📊 <strong>权衡分析：</strong></p>
+                        <ul style="margin-left: 20px; margin-top: 10px;">
+                            <li>当 <strong>w1=1, w2=0</strong> 时，完全优化 f1</li>
+                            <li>当 <strong>w1=0, w2=1</strong> 时，完全优化 f2</li>
+                            <li>Pareto 前沿上的点表示：无法在不牺牲一个目标的情况下改进另一个目标</li>
+                        </ul>
+                        <p style="margin-top: 15px;">💡 拖动滑块可以实时查看不同权重下的最优决策点。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        let chart = null;
+        let allResults = [];
+        let paretoFront = [];
+        let currentHighlight = null;
+        let isTraining = false;
+        
+        const API_BASE = '';
+        
+        async function fetchResults() {
+            try {
+                const response = await fetch(`${API_BASE}/api/results`);
+                if (response.ok) {
+                    const data = await response.json();
+                    allResults = data.results || [];
+                    paretoFront = data.pareto_front || [];
+                    updateChart();
+                    updateStatus('completed', `已加载 ${allResults.length} 个结果点`);
+                }
+            } catch (error) {
+                console.error('Error fetching results:', error);
+            }
+        }
+        
+        async function checkStatus() {
+            try {
+                const response = await fetch(`${API_BASE}/api/status`);
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.status === 'training') {
+                        updateStatus('training', data.message);
+                    } else if (data.status === 'completed') {
+                        if (isTraining) {
+                            fetchResults();
+                            isTraining = false;
+                            document.getElementById('trainBtn').disabled = false;
+                            document.getElementById('trainBtn').textContent = '重新训练';
+                        }
+                        updateStatus('completed', data.message);
+                    } else if (data.status === 'error') {
+                        updateStatus('error', data.message);
+                        isTraining = false;
+                        document.getElementById('trainBtn').disabled = false;
+                    }
+                }
+            } catch (error) {
+                console.error('Error checking status:', error);
+            }
+        }
+        
+        function updateStatus(status, message) {
+            const dot = document.getElementById('statusDot');
+            const text = document.getElementById('statusText');
+            
+            dot.className = 'status-dot';
+            if (status === 'training') {
+                dot.classList.add('training');
+            } else if (status === 'error') {
+                dot.classList.add('error');
+            }
+            
+            text.textContent = message;
+        }
+        
+        function initChart() {
+            const ctx = document.getElementById('paretoChart').getContext('2d');
+            
+            chart = new Chart(ctx, {
+                type: 'scatter',
+                data: {
+                    datasets: [
+                        {
+                            label: 'Pareto 前沿',
+                            data: [],
+                            backgroundColor: 'rgba(102, 126, 234, 0.8)',
+                            borderColor: 'rgba(102, 126, 234, 1)',
+                            pointRadius: 8,
+                            pointHoverRadius: 12,
+                            showLine: true,
+                            borderWidth: 2,
+                            tension: 0.1,
+                        },
+                        {
+                            label: '非前沿点',
+                            data: [],
+                            backgroundColor: 'rgba(200, 200, 200, 0.6)',
+                            borderColor: 'rgba(150, 150, 150, 0.8)',
+                            pointRadius: 6,
+                            pointHoverRadius: 10,
+                        },
+                        {
+                            label: '当前权重对应点',
+                            data: [],
+                            backgroundColor: 'rgba(255, 107, 107, 1)',
+                            borderColor: 'rgba(255, 77, 77, 1)',
+                            pointRadius: 12,
+                            pointHoverRadius: 15,
+                            pointStyle: 'star',
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false,
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const point = context.raw;
+                                    if (point.metadata) {
+                                        return [
+                                            `f1: ${point.x.toFixed(4)}`,
+                                            `f2: ${point.y.toFixed(4)}`,
+                                            `w1: ${point.metadata.w1.toFixed(2)}`,
+                                            `w2: ${point.metadata.w2.toFixed(2)}`,
+                                            `x: ${point.metadata.x.toFixed(4)}`,
+                                        ];
+                                    }
+                                    return [`f1: ${point.x.toFixed(4)}`, `f2: ${point.y.toFixed(4)}`];
+                                }
+                            },
+                            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+                            padding: 12,
+                            titleFont: { size: 14 },
+                            bodyFont: { size: 12 },
+                        }
+                    },
+                    scales: {
+                        x: {
+                            title: {
+                                display: true,
+                                text: '目标函数 f1',
+                                font: { size: 14, weight: 'bold' }
+                            },
+                            grid: {
+                                color: 'rgba(0, 0, 0, 0.05)'
+                            }
+                        },
+                        y: {
+                            title: {
+                                display: true,
+                                text: '目标函数 f2',
+                                font: { size: 14, weight: 'bold' }
+                            },
+                            grid: {
+                                color: 'rgba(0, 0, 0, 0.05)'
+                            }
+                        }
+                    },
+                    interaction: {
+                        mode: 'nearest',
+                        intersect: false
+                    }
+                }
+            });
+        }
+        
+        function updateChart() {
+            if (!chart) return;
+            
+            const paretoData = paretoFront.map(r => ({
+                x: r.f1,
+                y: r.f2,
+                metadata: r
+            }));
+            
+            const nonParetoData = allResults.filter(r => !r.is_pareto_optimal).map(r => ({
+                x: r.f1,
+                y: r.f2,
+                metadata: r
+            }));
+            
+            chart.data.datasets[0].data = paretoData;
+            chart.data.datasets[1].data = nonParetoData;
+            
+            if (currentHighlight) {
+                chart.data.datasets[2].data = [{
+                    x: currentHighlight.f1,
+                    y: currentHighlight.f2,
+                    metadata: currentHighlight
+                }];
+            } else {
+                chart.data.datasets[2].data = [];
+            }
+            
+            chart.update();
+        }
+        
+        async function startTraining() {
+            const algorithm = document.getElementById('algorithmSelect').value;
+            const timesteps = parseInt(document.getElementById('timestepsInput').value);
+            const n_weights = parseInt(document.getElementById('weightsInput').value);
+            
+            document.getElementById('trainBtn').disabled = true;
+            document.getElementById('trainBtn').textContent = '训练中...';
+            isTraining = true;
+            
+            updateStatus('training', `开始使用 ${algorithm} 训练...`);
+            
+            try {
+                const response = await fetch(`${API_BASE}/api/train`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        algorithm: algorithm,
+                        total_timesteps: timesteps,
+                        n_weights: n_weights
+                    })
+                });
+                
+                if (response.ok) {
+                    pollForResults();
+                } else {
+                    const error = await response.json();
+                    updateStatus('error', error.error || '启动训练失败');
+                    document.getElementById('trainBtn').disabled = false;
+                    document.getElementById('trainBtn').textContent = '开始训练';
+                    isTraining = false;
+                }
+            } catch (error) {
+                updateStatus('error', '网络错误: ' + error.message);
+                document.getElementById('trainBtn').disabled = false;
+                document.getElementById('trainBtn').textContent = '开始训练';
+                isTraining = false;
+            }
+        }
+        
+        function pollForResults() {
+            const interval = setInterval(async () => {
+                await checkStatus();
+                if (!isTraining) {
+                    clearInterval(interval);
+                }
+            }, 1000);
+        }
+        
+        function updateWeights() {
+            const w1Slider = document.getElementById('w1Slider');
+            const w2Slider = document.getElementById('w2Slider');
+            
+            let w1 = parseInt(w1Slider.value) / 100;
+            let w2 = 1 - w1;
+            
+            w2Slider.value = Math.round(w2 * 100);
+            
+            document.getElementById('w1Value').textContent = w1.toFixed(2);
+            document.getElementById('w2Value').textContent = w2.toFixed(2);
+            
+            findClosestResult(w1, w2);
+        }
+        
+        function findClosestResult(w1, w2) {
+            if (allResults.length === 0) {
+                updateResultDisplay(null);
+                return;
+            }
+            
+            let minDist = Infinity;
+            let closest = null;
+            
+            for (const r of allResults) {
+                const dist = Math.sqrt((r.w1 - w1) ** 2 + (r.w2 - w2) ** 2);
+                if (dist < minDist) {
+                    minDist = dist;
+                    closest = r;
+                }
+            }
+            
+            currentHighlight = closest;
+            updateResultDisplay(closest);
+            updateChart();
+        }
+        
+        function updateResultDisplay(result) {
+            if (result) {
+                document.getElementById('resultX').textContent = result.x.toFixed(4);
+                document.getElementById('resultF1').textContent = result.f1.toFixed(4);
+                document.getElementById('resultF2').textContent = result.f2.toFixed(4);
+                document.getElementById('resultReward').textContent = result.reward.toFixed(4);
+            } else {
+                document.getElementById('resultX').textContent = '-';
+                document.getElementById('resultF1').textContent = '-';
+                document.getElementById('resultF2').textContent = '-';
+                document.getElementById('resultReward').textContent = '-';
+            }
+        }
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            initChart();
+            fetchResults();
+            
+            document.getElementById('w1Slider').addEventListener('input', updateWeights);
+            
+            document.getElementById('trainBtn').addEventListener('click', startTraining);
+            
+            setInterval(checkStatus, 2000);
+        });
+    </script>
+</body>
+</html>

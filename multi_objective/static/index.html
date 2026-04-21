@@ -424,7 +424,7 @@
                             <span>目标 2 权重 (w2)</span>
                             <span class="control-value" id="w2Value">0.50</span>
                         </div>
-                        <input type="range" class="slider" id="w2Slider" min="0" max="100" value="50" disabled>
+                        <input type="range" class="slider" id="w2Slider" min="0" max="100" value="50">
                     </div>
                     
                     <div class="info-panel">
@@ -707,14 +707,21 @@
             }, 1000);
         }
         
-        function updateWeights() {
+        function updateWeights(source) {
             const w1Slider = document.getElementById('w1Slider');
             const w2Slider = document.getElementById('w2Slider');
             
-            let w1 = parseInt(w1Slider.value) / 100;
-            let w2 = 1 - w1;
+            let w1, w2;
             
-            w2Slider.value = Math.round(w2 * 100);
+            if (source === 'w1') {
+                w1 = parseInt(w1Slider.value) / 100;
+                w2 = 1 - w1;
+                w2Slider.value = Math.round(w2 * 100);
+            } else {
+                w2 = parseInt(w2Slider.value) / 100;
+                w1 = 1 - w2;
+                w1Slider.value = Math.round(w1 * 100);
+            }
             
             document.getElementById('w1Value').textContent = w1.toFixed(2);
             document.getElementById('w2Value').textContent = w2.toFixed(2);
@@ -762,7 +769,13 @@
             initChart();
             fetchResults();
             
-            document.getElementById('w1Slider').addEventListener('input', updateWeights);
+            document.getElementById('w1Slider').addEventListener('input', function() {
+                updateWeights('w1');
+            });
+            
+            document.getElementById('w2Slider').addEventListener('input', function() {
+                updateWeights('w2');
+            });
             
             document.getElementById('trainBtn').addEventListener('click', startTraining);
             

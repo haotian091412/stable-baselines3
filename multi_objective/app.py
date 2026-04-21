@@ -167,7 +167,7 @@ def calculate():
 
 def generate_demo_data():
     """生成演示数据，避免等待训练"""
-    global cached_results, trainer
+    global cached_results, trainer, training_status
     
     import numpy as np
     
@@ -223,4 +223,4 @@ if __name__ == "__main__":
     print(f"Demo data is pre-loaded. You can view the Pareto front immediately.")
     print(f"To train with real RL algorithms, click 'Start Training' button.")
     print("=" * 60)
-    app.run(debug=True, host="0.0.0.0", port=8080, threaded=True)
+    app.run(debug=False, host="0.0.0.0", port=8080, threaded=True, use_reloader=False)

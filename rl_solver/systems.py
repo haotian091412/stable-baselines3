@@ -7,7 +7,7 @@ import numpy as np
 class System(ABC):
     """
     微分方程系统的基类
-    dx/dt = f(x)
+    支持自治系统 dx/dt = f(x) 和非自治系统 dx/dt = f(t, x)
     """
 
     def __init__(self, name: str, state_dim: int):
@@ -15,9 +15,12 @@ class System(ABC):
         self.state_dim = state_dim
 
     @abstractmethod
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         """
-        计算 f(x) = dx/dt
+        计算 f(x, t) = dx/dt
+        :param x: 当前状态
+        :param t: 当前时间（对于自治系统可以忽略）
+        :return: 导数 dx/dt
         """
         pass
 
@@ -29,9 +32,11 @@ class System(ABC):
         pass
 
     @abstractmethod
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         """
         雅可比矩阵（用于某些方法）
+        :param x: 当前状态
+        :param t: 当前时间
         """
         pass
 
@@ -49,7 +54,7 @@ class LinearSystem(System):
         super().__init__(name=name, state_dim=A.shape[0])
         self.A = A.astype(np.float64)
 
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         return self.A @ x
 
     def exact_solution(self, x0: np.ndarray, t: float) -> np.ndarray:
@@ -57,7 +62,7 @@ class LinearSystem(System):
 
         return expm(self.A * t) @ x0
 
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         return self.A
 
 
@@ -70,7 +75,7 @@ class NonlinearSystem(System):
     def __init__(self, name: str = "LogisticSystem"):
         super().__init__(name=name, state_dim=1)
 
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         return x * (1 - x)
 
     def exact_solution(self, x0: np.ndarray, t: float) -> np.ndarray:
@@ -82,7 +87,7 @@ class NonlinearSystem(System):
         x = x0 / (x0 + (1 - x0) * np.exp(-t))
         return np.array([x])
 
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         return np.array([[1 - 2 * x[0]]])
 
 
@@ -100,20 +105,20 @@ class PendulumSystem(System):
         self.g = g
         self.L = L
 
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         theta, omega = x[0], x[1]
         return np.array([omega, -self.g / self.L * np.sin(theta)])
 
     def exact_solution(self, x0: np.ndarray, t: float) -> np.ndarray:
         from scipy.integrate import odeint
 
-        def f(x, t):
-            return self.__call__(np.array(x))
+        def f(x, t_val):
+            return self.__call__(np.array(x), t_val)
 
         result = odeint(f, x0, [0, t])
         return result[-1]
 
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         theta, omega = x[0], x[1]
         return np.array([
             [0, 1],
@@ -134,20 +139,20 @@ class VanDerPolSystem(System):
         super().__init__(name=name, state_dim=2)
         self.mu = mu
 
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         x1, x2 = x[0], x[1]
         return np.array([x2, self.mu * (1 - x1 ** 2) * x2 - x1])
 
     def exact_solution(self, x0: np.ndarray, t: float) -> np.ndarray:
         from scipy.integrate import odeint
 
-        def f(x, t):
-            return self.__call__(np.array(x))
+        def f(x, t_val):
+            return self.__call__(np.array(x), t_val)
 
         result = odeint(f, x0, [0, t])
         return result[-1]
 
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         x1, x2 = x[0], x[1]
         return np.array([
             [0, 1],
@@ -171,7 +176,7 @@ class LorenzSystem(System):
         self.rho = rho
         self.beta = beta
 
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         x1, x2, x3 = x[0], x[1], x[2]
         return np.array([
             self.sigma * (x2 - x1),
@@ -182,13 +187,13 @@ class LorenzSystem(System):
     def exact_solution(self, x0: np.ndarray, t: float) -> np.ndarray:
         from scipy.integrate import odeint
 
-        def f(x, t):
-            return self.__call__(np.array(x))
+        def f(x, t_val):
+            return self.__call__(np.array(x), t_val)
 
         result = odeint(f, x0, [0, t])
         return result[-1]
 
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         x1, x2, x3 = x[0], x[1], x[2]
         return np.array([
             [-self.sigma, self.sigma, 0],
@@ -214,7 +219,7 @@ class LotkaVolterraSystem(System):
         self.delta = delta
         self.gamma = gamma
 
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         x1, x2 = x[0], x[1]
         return np.array([
             self.alpha * x1 - self.beta * x1 * x2,
@@ -224,13 +229,13 @@ class LotkaVolterraSystem(System):
     def exact_solution(self, x0: np.ndarray, t: float) -> np.ndarray:
         from scipy.integrate import odeint
 
-        def f(x, t):
-            return self.__call__(np.array(x))
+        def f(x, t_val):
+            return self.__call__(np.array(x), t_val)
 
         result = odeint(f, x0, [0, t])
         return result[-1]
 
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         x1, x2 = x[0], x[1]
         return np.array([
             [self.alpha - self.beta * x2, -self.beta * x1],
@@ -240,11 +245,13 @@ class LotkaVolterraSystem(System):
 
 class DuffingSystem(System):
     """
-    达芬振荡器
+    达芬振荡器 (非自治系统)
     状态: [x, dx/dt]
     方程:
         dx/dt = y
         dy/dt = -δ * y - α * x - β * x³ + γ * cos(ω * t)
+    
+    这是一个非自治系统，f 显式依赖于时间 t
     """
 
     def __init__(self, alpha: float = -1.0, beta: float = 1.0, delta: float = 0.3,
@@ -255,30 +262,31 @@ class DuffingSystem(System):
         self.delta = delta
         self.gamma = gamma
         self.omega = omega
-        self._current_t = 0.0
 
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
+        """
+        非自治系统：f 显式依赖于时间 t
+        """
         x1, x2 = x[0], x[1]
         return np.array([
             x2,
             -self.delta * x2 - self.alpha * x1 - self.beta * x1 ** 3 + 
-            self.gamma * np.cos(self.omega * self._current_t)
+            self.gamma * np.cos(self.omega * t)
         ])
-
-    def set_time(self, t: float) -> None:
-        self._current_t = t
 
     def exact_solution(self, x0: np.ndarray, t: float) -> np.ndarray:
         from scipy.integrate import odeint
 
         def f(x, t_val):
-            self.set_time(t_val)
-            return self.__call__(np.array(x))
+            return self.__call__(np.array(x), t_val)
 
         result = odeint(f, x0, [0, t])
         return result[-1]
 
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
+        """
+        注意：雅可比矩阵不包含对 t 的导数，只包含对 x 的导数
+        """
         x1, x2 = x[0], x[1]
         return np.array([
             [0, 1],
@@ -302,7 +310,7 @@ class RosslerSystem(System):
         self.b = b
         self.c = c
 
-    def __call__(self, x: np.ndarray) -> np.ndarray:
+    def __call__(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         x1, x2, x3 = x[0], x[1], x[2]
         return np.array([
             -x2 - x3,
@@ -313,13 +321,13 @@ class RosslerSystem(System):
     def exact_solution(self, x0: np.ndarray, t: float) -> np.ndarray:
         from scipy.integrate import odeint
 
-        def f(x, t):
-            return self.__call__(np.array(x))
+        def f(x, t_val):
+            return self.__call__(np.array(x), t_val)
 
         result = odeint(f, x0, [0, t])
         return result[-1]
 
-    def jacobian(self, x: np.ndarray) -> np.ndarray:
+    def jacobian(self, x: np.ndarray, t: float = 0.0) -> np.ndarray:
         x1, x2, x3 = x[0], x[1], x[2]
         return np.array([
             [0, -1, -1],

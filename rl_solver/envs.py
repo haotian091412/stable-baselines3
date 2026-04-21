@@ -12,6 +12,7 @@ from rl_solver.systems import System
 class NumericalMethod(ABC):
     """
     数值方法的基类
+    支持自治系统 dx/dt = f(x) 和非自治系统 dx/dt = f(t, x)
     """
 
     def __init__(self, name: str):
@@ -21,7 +22,11 @@ class NumericalMethod(ABC):
     def step(self, f: callable, x: np.ndarray, dt: float, t: float = 0.0) -> Tuple[np.ndarray, float]:
         """
         执行一步积分
-        返回: (下一个状态, 局部截断误差估计)
+        :param f: 系统函数 f(x, t) = dx/dt
+        :param x: 当前状态
+        :param dt: 时间步长
+        :param t: 当前时间
+        :return: (下一个状态, 局部截断误差估计)
         """
         pass
 
@@ -29,19 +34,19 @@ class NumericalMethod(ABC):
 class EulerMethod(NumericalMethod):
     """
     欧拉方法
-    x_{n+1} = x_n + dt * f(x_n)
-    局部截断误差估计: 使用嵌入方法或步长减半
+    x_{n+1} = x_n + dt * f(t_n, x_n)
+    局部截断误差估计: 使用步长减半法
     """
 
     def __init__(self):
         super().__init__("Euler")
 
     def step(self, f: callable, x: np.ndarray, dt: float, t: float = 0.0) -> Tuple[np.ndarray, float]:
-        k1 = f(x)
+        k1 = f(x, t)
         x_next = x + dt * k1
 
-        x_half1 = x + (dt / 2) * k1
-        k1_half = f(x_half1)
+        x_half1 = x + (dt / 2) * f(x, t)
+        k1_half = f(x_half1, t + dt / 2)
         x_half2 = x_half1 + (dt / 2) * k1_half
 
         error = np.linalg.norm(x_next - x_half2)
@@ -51,22 +56,25 @@ class EulerMethod(NumericalMethod):
 
 class RK2Method(NumericalMethod):
     """
-    二阶龙格-库塔方法 (改进欧拉)
-    x_{n+1} = x_n + dt * f(x_n + dt/2 * f(x_n))
+    二阶龙格-库塔方法 (改进欧拉 / Heun方法)
+    x_{n+1} = x_n + dt * f(t_n + dt/2, x_n + dt/2 * f(t_n, x_n))
     """
 
     def __init__(self):
         super().__init__("RK2")
 
     def step(self, f: callable, x: np.ndarray, dt: float, t: float = 0.0) -> Tuple[np.ndarray, float]:
-        k1 = f(x)
-        k2 = f(x + dt / 2 * k1)
+        k1 = f(x, t)
+        k2 = f(x + dt / 2 * k1, t + dt / 2)
         x_next = x + dt * k2
 
-        k2_half = f(x + dt / 4 * k1)
-        x_half = x + dt / 2 * k2_half
-        k2_half2 = f(x_half + dt / 4 * f(x_half))
-        x_half2 = x_half + dt / 2 * k2_half2
+        k1_half = f(x, t)
+        k2_half = f(x + dt / 4 * k1_half, t + dt / 4)
+        x_half1 = x + dt / 2 * k2_half
+        
+        k1_half2 = f(x_half1, t + dt / 2)
+        k2_half2 = f(x_half1 + dt / 4 * k1_half2, t + 3 * dt / 4)
+        x_half2 = x_half1 + dt / 2 * k2_half2
 
         error = np.linalg.norm(x_next - x_half2)
 
@@ -76,24 +84,37 @@ class RK2Method(NumericalMethod):
 class RK4Method(NumericalMethod):
     """
     四阶龙格-库塔方法
+    标准RK4：
+    k1 = f(t, x)
+    k2 = f(t + dt/2, x + dt/2 * k1)
+    k3 = f(t + dt/2, x + dt/2 * k2)
+    k4 = f(t + dt, x + dt * k3)
+    x_{n+1} = x + dt/6 * (k1 + 2*k2 + 2*k3 + k4)
     """
 
     def __init__(self):
         super().__init__("RK4")
 
     def step(self, f: callable, x: np.ndarray, dt: float, t: float = 0.0) -> Tuple[np.ndarray, float]:
-        k1 = f(x)
-        k2 = f(x + dt / 2 * k1)
-        k3 = f(x + dt / 2 * k2)
-        k4 = f(x + dt * k3)
+        k1 = f(x, t)
+        k2 = f(x + dt / 2 * k1, t + dt / 2)
+        k3 = f(x + dt / 2 * k2, t + dt / 2)
+        k4 = f(x + dt * k3, t + dt)
         x_next = x + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
 
-        x_half1 = x + dt / 12 * (k1 + 2 * k2 + 2 * k3 + k4)
-        k1_half = f(x_half1)
-        k2_half = f(x_half1 + dt / 4 * k1_half)
-        k3_half = f(x_half1 + dt / 4 * k2_half)
-        k4_half = f(x_half1 + dt / 2 * k3_half)
-        x_half2 = x_half1 + dt / 12 * (k1_half + 2 * k2_half + 2 * k3_half + k4_half)
+        dt_half = dt / 2
+        
+        k1_h1 = f(x, t)
+        k2_h1 = f(x + dt_half / 2 * k1_h1, t + dt_half / 2)
+        k3_h1 = f(x + dt_half / 2 * k2_h1, t + dt_half / 2)
+        k4_h1 = f(x + dt_half * k3_h1, t + dt_half)
+        x_half1 = x + dt_half / 6 * (k1_h1 + 2 * k2_h1 + 2 * k3_h1 + k4_h1)
+        
+        k1_h2 = f(x_half1, t + dt_half)
+        k2_h2 = f(x_half1 + dt_half / 2 * k1_h2, t + dt_half + dt_half / 2)
+        k3_h2 = f(x_half1 + dt_half / 2 * k2_h2, t + dt_half + dt_half / 2)
+        k4_h2 = f(x_half1 + dt_half * k3_h2, t + dt)
+        x_half2 = x_half1 + dt_half / 6 * (k1_h2 + 2 * k2_h2 + 2 * k3_h2 + k4_h2)
 
         error = np.linalg.norm(x_next - x_half2)
 
@@ -103,19 +124,31 @@ class RK4Method(NumericalMethod):
 class RK45Method(NumericalMethod):
     """
     龙格-库塔-费尔贝格方法 (RK45)
-    用于自适应步长控制
+    用于自适应步长控制的嵌入方法
+    同时计算4阶和5阶解，用差值估计误差
+    
+    Butcher 表:
+    0      |
+    1/4    | 1/4
+    3/8    | 3/32         9/32
+    12/13  | 1932/2197   -7200/2197   7296/2197
+    1      | 439/216     -8           3680/513    -845/4104
+    1/2    | -8/27        2            -3544/2565   1859/4104    -11/40
+    -------------------------------------------------------------------------
+           | 16/135       0            6656/12825   28561/56430  -9/50   2/55  (5阶)
+           | 25/216       0            1408/2565    2197/4104    -1/5    0     (4阶)
     """
 
     def __init__(self):
         super().__init__("RK45")
 
     def step(self, f: callable, x: np.ndarray, dt: float, t: float = 0.0) -> Tuple[np.ndarray, float]:
-        k1 = dt * f(x)
-        k2 = dt * f(x + k1 / 4)
-        k3 = dt * f(x + 3 * k1 / 32 + 9 * k2 / 32)
-        k4 = dt * f(x + 1932 * k1 / 2197 - 7200 * k2 / 2197 + 7296 * k3 / 2197)
-        k5 = dt * f(x + 439 * k1 / 216 - 8 * k2 + 3680 * k3 / 513 - 845 * k4 / 4104)
-        k6 = dt * f(x - 8 * k1 / 27 + 2 * k2 - 3544 * k3 / 2565 + 1859 * k4 / 4104 - 11 * k5 / 40)
+        k1 = dt * f(x, t)
+        k2 = dt * f(x + k1 / 4, t + dt / 4)
+        k3 = dt * f(x + 3 * k1 / 32 + 9 * k2 / 32, t + 3 * dt / 8)
+        k4 = dt * f(x + 1932 * k1 / 2197 - 7200 * k2 / 2197 + 7296 * k3 / 2197, t + 12 * dt / 13)
+        k5 = dt * f(x + 439 * k1 / 216 - 8 * k2 + 3680 * k3 / 513 - 845 * k4 / 4104, t + dt)
+        k6 = dt * f(x - 8 * k1 / 27 + 2 * k2 - 3544 * k3 / 2565 + 1859 * k4 / 4104 - 11 * k5 / 40, t + dt / 2)
 
         x_next_4 = x + 25 * k1 / 216 + 1408 * k3 / 2565 + 2197 * k4 / 4104 - k5 / 5
         x_next_5 = x + 16 * k1 / 135 + 6656 * k3 / 12825 + 28561 * k4 / 56430 - 9 * k5 / 50 + 2 * k6 / 55
@@ -242,16 +275,17 @@ class ODESolverEnv(gym.Env):
 
         dt = min(dt, self.t_final - self.current_t)
 
-        if hasattr(self.system, 'set_time'):
-            self.system.set_time(self.current_t)
-            
-        x_next, local_error = self.numerical_method.step(self.system, self.x, dt, self.current_t)
+        x_next, local_error = self.numerical_method.step(
+            lambda x_val, t_val: self.system(x_val, t_val), 
+            self.x, dt, self.current_t
+        )
 
         if self.error_tolerance is not None and local_error > self.error_tolerance * 100:
             dt = max(dt / 2, self.dt_min)
-            if hasattr(self.system, 'set_time'):
-                self.system.set_time(self.current_t)
-            x_next, local_error = self.numerical_method.step(self.system, self.x, dt, self.current_t)
+            x_next, local_error = self.numerical_method.step(
+                lambda x_val, t_val: self.system(x_val, t_val),
+                self.x, dt, self.current_t
+            )
 
         exact_x = self.system.exact_solution(self.x0, self.current_t + dt)
         global_error = np.linalg.norm(x_next - exact_x)
@@ -333,10 +367,10 @@ class FixedStepSolver:
         while current_t < self.t_final:
             dt = min(self.dt, self.t_final - current_t)
             
-            if hasattr(self.system, 'set_time'):
-                self.system.set_time(current_t)
-                
-            x_next, local_error = self.numerical_method.step(self.system, x, dt, current_t)
+            x_next, local_error = self.numerical_method.step(
+                lambda x_val, t_val: self.system(x_val, t_val),
+                x, dt, current_t
+            )
 
             exact_x = self.system.exact_solution(self.x0, current_t + dt)
             global_error = np.linalg.norm(x_next - exact_x)
@@ -430,10 +464,10 @@ class AdaptiveStepSolver:
         while current_t < self.t_final and total_steps < self.max_steps:
             dt = min(dt, self.t_final - current_t)
 
-            if hasattr(self.system, 'set_time'):
-                self.system.set_time(current_t)
-
-            x_next, local_error = self.numerical_method.step(self.system, x, dt, current_t)
+            x_next, local_error = self.numerical_method.step(
+                lambda x_val, t_val: self.system(x_val, t_val),
+                x, dt, current_t
+            )
 
             if local_error > self.tolerance * 10:
                 dt = self._compute_optimal_dt(dt, local_error)

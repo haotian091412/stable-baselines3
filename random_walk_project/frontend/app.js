@@ -820,16 +820,50 @@ async function runComparison() {
     try {
         showStatus(`正在对比 ${policyType.toUpperCase()} 与 DP 策略...`, 'info');
         
-        const result = await apiFetch('/compare', {
+        const response = await fetch(`${API_BASE}/compare`, {
             method: 'POST',
-            body: {
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
                 policy_type: policyType,
                 num_samples: numSamples,
-            },
+            }),
         });
+        
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({ error: `HTTP error: ${response.status}` }));
+            let errorMsg = errorData.error || `请求失败 (状态码: ${response.status})`;
+            
+            if (response.status === 400) {
+                if (errorMsg.includes('DP solver')) {
+                    errorMsg = '请先训练 DP 模型！点击"训练 DP"按钮。';
+                } else if (errorMsg.includes('DQN') || errorMsg.includes('A2C')) {
+                    errorMsg = `请先训练 ${policyType.toUpperCase()} 模型！点击"训练 ${policyType.toUpperCase()}"按钮。`;
+                }
+            }
+            
+            showStatus(errorMsg, 'error');
+            
+            document.getElementById('agreementRate').textContent = '-';
+            document.getElementById('sampleCount').textContent = '-';
+            document.getElementById('differenceCount').textContent = '-';
+            
+            const canvas = document.getElementById('comparisonCanvas');
+            const ctx = canvas.getContext('2d');
+            drawEmptyCanvas(ctx, canvas, '请先训练 DP 和 ' + policyType.toUpperCase() + ' 模型');
+            return;
+        }
+        
+        const result = await response.json();
         
         if (result.error) {
             showStatus(result.error, 'error');
+            return;
+        }
+        
+        if (!result.states || result.states.length === 0) {
+            showStatus('没有有效的状态样本可对比', 'error');
             return;
         }
         
@@ -841,6 +875,7 @@ async function runComparison() {
         showStatus('对比完成!', 'success');
     } catch (error) {
         showStatus(`对比失败: ${error.message}`, 'error');
+        console.error('Comparison error:', error);
     }
 }
 

@@ -8,31 +8,165 @@ from linear_solver_env import LinearSolverEnv
 
 
 class RewardLoggerCallback(BaseCallback):
-    """记录训练过程中的奖励和残差"""
+    """
+    记录训练过程中的奖励和残差（支持多环境）。
+    
+    对于多环境训练，需要：
+    1. 使用数组/列表来跟踪每个环境的当前状态
+    2. 遍历所有环境，分别处理每个环境的奖励、info 和终止信号
+    3. 注意：VecEnv 在 done=True 时会自动重置环境
+    """
     
     def __init__(self, verbose: int = 0):
         super(RewardLoggerCallback, self).__init__(verbose)
+        
         self.episode_rewards: List[float] = []
         self.episode_residuals: List[float] = []
         self.episode_iterations: List[int] = []
         self.episode_omegas: List[List[float]] = []
         
-        self.current_episode_reward: float = 0.0
-        self.current_episode_omegas: List[float] = []
+        self._current_rewards: np.ndarray = np.array([])
+        self._current_omegas: List[List[float]] = []
+        self._n_envs: int = 0
+    
+    def _init_callback(self) -> None:
+        """
+        在训练开始时初始化，获取环境数量并准备跟踪数组。
+        此方法在 init_callback() 中被调用，此时 self.model 已可用。
+        """
+        self._n_envs = self.training_env.num_envs
+        
+        self._current_rewards = np.zeros(self._n_envs, dtype=np.float32)
+        self._current_omegas = [[] for _ in range(self._n_envs)]
+        
+        if self.verbose >= 1:
+            print(f"RewardLoggerCallback 初始化: {self._n_envs} 个并行环境")
     
     def _on_step(self) -> bool:
-        self.current_episode_reward += self.locals["rewards"][0]
-        self.current_episode_omegas.append(self.locals["infos"][0].get("omega", 1.0))
+        """
+        每步调用，处理所有环境的奖励和终止信号。
         
-        if self.locals["dones"][0]:
-            info = self.locals["infos"][0]
-            self.episode_rewards.append(self.current_episode_reward)
-            self.episode_residuals.append(info.get("residual", float("inf")))
-            self.episode_iterations.append(info.get("iteration", 0))
-            self.episode_omegas.append(self.current_episode_omegas.copy())
+        关键变量说明（来自 self.locals）：
+        - rewards: np.ndarray, shape=(n_envs,), 每个环境的即时奖励
+        - dones: np.ndarray, shape=(n_envs,), 每个环境是否终止
+        - infos: List[Dict], length=n_envs, 每个环境的信息字典
+        
+        注意：
+        - VecEnv 中，当 done=True 时，环境已自动重置
+        - 终止前的最终观测存储在 info["terminal_observation"] 中
+        """
+        rewards = self.locals["rewards"]
+        dones = self.locals["dones"]
+        infos = self.locals["infos"]
+        
+        for env_idx in range(self._n_envs):
+            self._current_rewards[env_idx] += rewards[env_idx]
             
-            self.current_episode_reward = 0.0
-            self.current_episode_omegas = []
+            omega = infos[env_idx].get("omega", 1.0)
+            self._current_omegas[env_idx].append(omega)
+            
+            if dones[env_idx]:
+                episode_reward = self._current_rewards[env_idx]
+                episode_omega = self._current_omegas[env_idx].copy()
+                
+                residual = infos[env_idx].get("residual", float("inf"))
+                iteration = infos[env_idx].get("iteration", 0)
+                
+                if "terminal_observation" in infos[env_idx]:
+                    pass
+                
+                self.episode_rewards.append(float(episode_reward))
+                self.episode_residuals.append(float(residual))
+                self.episode_iterations.append(int(iteration))
+                self.episode_omegas.append(episode_omega)
+                
+                self._current_rewards[env_idx] = 0.0
+                self._current_omegas[env_idx] = []
+        
+        return True
+    
+    def get_statistics(self) -> Dict[str, Any]:
+        """
+        获取训练统计信息。
+        
+        Returns:
+            包含统计信息的字典
+        """
+        if len(self.episode_rewards) == 0:
+            return {
+                "n_episodes": 0,
+                "mean_reward": 0.0,
+                "std_reward": 0.0,
+                "mean_residual": float("inf"),
+                "mean_iterations": 0,
+            }
+        
+        all_omegas = []
+        for omegas in self.episode_omegas:
+            all_omegas.extend(omegas)
+        
+        return {
+            "n_episodes": len(self.episode_rewards),
+            "mean_reward": float(np.mean(self.episode_rewards)),
+            "std_reward": float(np.std(self.episode_rewards)),
+            "mean_residual": float(np.mean(self.episode_residuals)),
+            "std_residual": float(np.std(self.episode_residuals)),
+            "mean_iterations": float(np.mean(self.episode_iterations)),
+            "std_iterations": float(np.std(self.episode_iterations)),
+            "mean_omega": float(np.mean(all_omegas)) if all_omegas else 1.0,
+            "std_omega": float(np.std(all_omegas)) if all_omegas else 0.0,
+        }
+
+
+class MultiEnvRewardLoggerCallback(BaseCallback):
+    """
+    另一种实现方式：使用 episode 级别的回调，更简单直观。
+    通过 Monitor 包装器记录的 episode 信息来获取统计。
+    """
+    
+    def __init__(self, verbose: int = 0):
+        super(MultiEnvRewardLoggerCallback, self).__init__(verbose)
+        
+        self.episode_rewards: List[float] = []
+        self.episode_lengths: List[int] = []
+        self.episode_residuals: List[float] = []
+        self.episode_omegas: List[List[float]] = []
+        
+        self._current_omegas: List[List[float]] = []
+        self._n_envs: int = 0
+    
+    def _init_callback(self) -> None:
+        self._n_envs = self.training_env.num_envs
+        self._current_omegas = [[] for _ in range(self._n_envs)]
+        
+        if self.verbose >= 1:
+            print(f"MultiEnvRewardLoggerCallback 初始化: {self._n_envs} 个并行环境")
+    
+    def _on_step(self) -> bool:
+        """
+        每步调用，收集 omega 值并检测 episode 结束。
+        
+        注意：使用 VecEnv 时，info 中的 "episode" 字段只有在
+        环境被 Monitor 包装时才会存在。
+        """
+        infos = self.locals["infos"]
+        dones = self.locals["dones"]
+        
+        for env_idx in range(self._n_envs):
+            omega = infos[env_idx].get("omega", 1.0)
+            self._current_omegas[env_idx].append(omega)
+            
+            if dones[env_idx]:
+                if "episode" in infos[env_idx]:
+                    episode_info = infos[env_idx]["episode"]
+                    self.episode_rewards.append(float(episode_info["r"]))
+                    self.episode_lengths.append(int(episode_info["l"]))
+                
+                residual = infos[env_idx].get("residual", float("inf"))
+                self.episode_residuals.append(float(residual))
+                self.episode_omegas.append(self._current_omegas[env_idx].copy())
+                
+                self._current_omegas[env_idx] = []
         
         return True
 
@@ -47,38 +181,66 @@ def train_ppo_agent(
     gamma: float = 0.99,
     gae_lambda: float = 0.95,
     clip_range: float = 0.2,
+    n_envs: int = 1,
     verbose: int = 1,
 ) -> Tuple[PPO, RewardLoggerCallback]:
     """
-    训练 PPO 智能体来学习最优的动态 ω。
+    训练 PPO 智能体来学习最优的动态 ω（支持多环境并行训练）。
+    
+    多环境训练的优势：
+    1. 更快的数据收集：n_envs 个环境同时交互
+    2. 更多样化的经验：不同环境可能遇到不同状态
+    3. 更稳定的训练：批量数据来自多个环境
+    
+    注意：
+    - n_steps 是每个环境每轮收集的步数
+    - 实际每轮收集的总样本数 = n_envs * n_steps
+    - batch_size 应该能被 n_envs 整除（或不小于 n_envs）
     
     Args:
         env_config: 环境配置字典
-        total_timesteps: 总训练步数
+        total_timesteps: 总训练步数（所有环境的总步数）
         learning_rate: 学习率
-        batch_size: 批次大小
+        batch_size: 批次大小（每次更新的样本数）
         n_epochs: 每个批次的训练轮数
         n_steps: 每个环境每次收集的步数
         gamma: 折扣因子
         gae_lambda: GAE lambda 参数
         clip_range: PPO 裁剪范围
+        n_envs: 并行环境数量
         verbose: 详细程度
         
     Returns:
         训练好的 PPO 模型和奖励回调
     """
+    from stable_baselines3.common.monitor import Monitor
+    
     def make_env():
-        return LinearSolverEnv(**env_config)
+        env = LinearSolverEnv(**env_config)
+        env = Monitor(env)
+        return env
     
-    env = make_vec_env(make_env, n_envs=1)
+    env = make_vec_env(make_env, n_envs=n_envs)
     
-    callback = RewardLoggerCallback()
+    if verbose >= 1:
+        print(f"训练配置:")
+        print(f"  - 并行环境数: {n_envs}")
+        print(f"  - 每环境每轮步数: {n_steps}")
+        print(f"  - 每轮总样本数: {n_envs * n_steps}")
+        print(f"  - 批次大小: {batch_size}")
+        print(f"  - 每轮训练轮数: {n_epochs}")
+        print(f"  - 总训练步数: {total_timesteps}")
+    
+    callback = RewardLoggerCallback(verbose=verbose)
+    
+    actual_batch_size = max(batch_size, n_envs)
+    actual_batch_size = min(actual_batch_size, n_envs * n_steps)
     
     model = PPO(
         "MlpPolicy",
         env,
         learning_rate=learning_rate,
-        batch_size=batch_size,
+        batch_size=actual_batch_size,
         n_epochs=n_epochs,
         n_steps=n_steps,
         gamma=gamma,
@@ -94,6 +256,15 @@ def train_ppo_agent(
         total_timesteps=total_timesteps,
         callback=callback,
     )
+    
+    if verbose >= 1 and len(callback.episode_rewards) > 0:
+        stats = callback.get_statistics()
+        print(f"\n训练统计:")
+        print(f"  - 总 episode 数: {stats['n_episodes']}")
+        print(f"  - 平均奖励: {stats['mean_reward']:.2f} ± {stats['std_reward']:.2f}")
+        print(f"  - 平均残差: {stats['mean_residual']:.2e}")
+        print(f"  - 平均迭代次数: {stats['mean_iterations']:.1f}")
+        print(f"  - 平均 ω: {stats['mean_omega']:.3f} ± {stats['std_omega']:.3f}")
     
     return model, callback
 
@@ -410,6 +581,8 @@ if __name__ == "__main__":
     print("RL 加速线性方程组迭代求解 - 训练与对比实验")
     print("=" * 80)
     
+    n_envs = 4
+    
     env_config = {
         "matrix_size": 15,
         "method": "gauss_seidel",
@@ -427,9 +600,10 @@ if __name__ == "__main__":
     print(f"  - 迭代方法: {env_config['method']}")
     print(f"  - 矩阵类型: {env_config['matrix_type']}")
     print(f"  - 条件数: {env_config['condition_number']}")
+    print(f"  - 并行环境数: {n_envs}")
     
     print("\n" + "-" * 80)
-    print("步骤 1: 训练 PPO 智能体")
+    print("步骤 1: 训练 PPO 智能体（多环境并行）")
     print("-" * 80)
     
     model, callback = train_ppo_agent(
@@ -438,10 +612,11 @@ if __name__ == "__main__":
         learning_rate=3e-4,
         batch_size=128,
         n_epochs=10,
-        n_steps=2048,
+        n_steps=512,
         gamma=0.99,
         gae_lambda=0.95,
         clip_range=0.2,
+        n_envs=n_envs,
         verbose=1,
     )
     

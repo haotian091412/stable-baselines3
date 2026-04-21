@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>随机游走控制策略对比</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>随机游走控制策略对比</h1>
+            <p class="subtitle">DQN / A2C / 动态规划 (DP) 三种策略的可视化对比</p>
+        </header>
+
+        <div class="main-content">
+            <div class="control-panel">
+                <div class="section">
+                    <h3>环境配置</h3>
+                    <div class="form-group">
+                        <label for="dimension">维度:</label>
+                        <select id="dimension">
+                            <option value="1">1D (一维)</option>
+                            <option value="2">2D (二维)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="noise_scale">噪声强度:</label>
+                        <input type="number" id="noise_scale" value="0.1" step="0.1" min="0">
+                    </div>
+                    <div class="form-group">
+                        <label for="max_steps">最大步数:</label>
+                        <input type="number" id="max_steps" value="100" min="10">
+                    </div>
+                    <div class="form-group">
+                        <label for="goal_threshold">目标阈值:</label>
+                        <input type="number" id="goal_threshold" value="0.5" step="0.1" min="0.1">
+                    </div>
+                    <div class="form-group">
+                        <label for="reward_goal">目标奖励:</label>
+                        <input type="number" id="reward_goal" value="10" step="1">
+                    </div>
+                    <div class="form-group">
+                        <label for="reward_step">步长惩罚:</label>
+                        <input type="number" id="reward_step" value="-0.1" step="0.1">
+                    </div>
+                    <button id="applyConfig" class="btn btn-primary">应用配置</button>
+                </div>
+
+                <div class="section">
+                    <h3>训练控制</h3>
+                    <div class="form-group">
+                        <label for="training_timesteps">训练步数:</label>
+                        <input type="number" id="training_timesteps" value="30000" min="1000">
+                    </div>
+                    <div class="button-group">
+                        <button id="trainDP" class="btn btn-secondary">训练 DP</button>
+                        <button id="trainDQN" class="btn btn-secondary">训练 DQN</button>
+                        <button id="trainA2C" class="btn btn-secondary">训练 A2C</button>
+                    </div>
+                    <div id="trainingStatus" class="status-info"></div>
+                </div>
+
+                <div class="section">
+                    <h3>状态信息</h3>
+                    <div id="modelStatus">
+                        <p><span class="status-dot" id="dpStatus"></span> DP: <span id="dpStatusText">未训练</span></p>
+                        <p><span class="status-dot" id="dqnStatus"></span> DQN: <span id="dqnStatusText">未训练</span></p>
+                        <p><span class="status-dot" id="a2cStatus"></span> A2C: <span id="a2cStatusText">未训练</span></p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="visualization-area">
+                <div class="tabs">
+                    <button class="tab-btn active" data-tab="trajectory">轨迹动画</button>
+                    <button class="tab-btn" data-tab="policy">策略函数图</button>
+                    <button class="tab-btn" data-tab="comparison">策略差异对比</button>
+                </div>
+
+                <div class="tab-content">
+                    <div id="trajectory-tab" class="tab-panel active">
+                        <div class="trajectory-controls">
+                            <div class="form-group">
+                                <label>选择策略:</label>
+                                <select id="trajectoryPolicy">
+                                    <option value="random">随机</option>
+                                    <option value="dp">动态规划 (DP)</option>
+                                    <option value="dqn">DQN</option>
+                                    <option value="a2c">A2C</option>
+                                </select>
+                            </div>
+                            <button id="runEpisode" class="btn btn-primary">运行 Episode</button>
+                            <button id="playTrajectory" class="btn btn-secondary">播放动画</button>
+                            <button id="resetTrajectory" class="btn btn-secondary">重置</button>
+                        </div>
+                        
+                        <div class="canvas-container">
+                            <canvas id="trajectoryCanvas"></canvas>
+                        </div>
+                        
+                        <div class="episode-info">
+                            <p>总奖励: <span id="totalReward">-</span></p>
+                            <p>步数: <span id="episodeSteps">-</span></p>
+                            <p>成功: <span id="episodeSuccess">-</span></p>
+                        </div>
+                    </div>
+
+                    <div id="policy-tab" class="tab-panel">
+                        <div class="policy-controls">
+                            <div class="form-group">
+                                <label>选择策略:</label>
+                                <select id="policyType">
+                                    <option value="dp">动态规划 (DP)</option>
+                                    <option value="dqn">DQN</option>
+                                    <option value="a2c">A2C</option>
+                                </select>
+                            </div>
+                            <button id="showPolicy" class="btn btn-primary">显示策略</button>
+                        </div>
+                        
+                        <div class="canvas-container">
+                            <canvas id="policyCanvas"></canvas>
+                        </div>
+                        
+                        <div class="policy-legend">
+                            <h4>动作说明:</h4>
+                            <div id="policyLegend1D" class="legend-1d">
+                                <span class="action action-left">← 向左 (0)</span>
+                                <span class="action action-right">→ 向右 (1)</span>
+                            </div>
+                            <div id="policyLegend2D" class="legend-2d" style="display:none;">
+                                <span class="action action-left">← 左 (0)</span>
+                                <span class="action action-right">→ 右 (1)</span>
+                                <span class="action action-down">↓ 下 (2)</span>
+                                <span class="action action-up">↑ 上 (3)</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="comparison-tab" class="tab-panel">
+                        <div class="comparison-controls">
+                            <div class="form-group">
+                                <label>对比策略:</label>
+                                <select id="comparisonPolicy">
+                                    <option value="dqn">DQN vs DP</option>
+                                    <option value="a2c">A2C vs DP</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label>采样数量:</label>
+                                <input type="number" id="comparisonSamples" value="100" min="10">
+                            </div>
+                            <button id="runComparison" class="btn btn-primary">运行对比</button>
+                        </div>
+                        
+                        <div class="comparison-results">
+                            <div class="result-card">
+                                <h4>一致率</h4>
+                                <div id="agreementRate" class="result-value">-</div>
+                            </div>
+                            <div class="result-card">
+                                <h4>采样数量</h4>
+                                <div id="sampleCount" class="result-value">-</div>
+                            </div>
+                            <div class="result-card">
+                                <h4>差异点</h4>
+                                <div id="differenceCount" class="result-value">-</div>
+                            </div>
+                        </div>
+                        
+                        <div class="canvas-container">
+                            <canvas id="comparisonCanvas"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

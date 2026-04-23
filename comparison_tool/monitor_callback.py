@@ -2,11 +2,10 @@ import time
 import psutil
 import numpy as np
 from stable_baselines3.common.callbacks import BaseCallback
-import threading
 
 
 class TrainingMonitorCallback(BaseCallback):
-    def __init__(self, stop_event: threading.Event = None, verbose: int = 0):
+    def __init__(self, verbose: int = 0):
         super().__init__(verbose)
         self.fps_history = []
         self.reward_history = []
@@ -14,16 +13,12 @@ class TrainingMonitorCallback(BaseCallback):
         self.timesteps_history = []
         self.start_time = None
         self.last_timesteps = 0
-        self.stop_event = stop_event
         
     def _on_training_start(self) -> None:
         self.start_time = time.time()
         self.last_timesteps = 0
         
     def _on_step(self) -> bool:
-        if self.stop_event and self.stop_event.is_set():
-            return False
-        
         current_time = time.time()
         elapsed = current_time - self.start_time
         
@@ -36,7 +31,7 @@ class TrainingMonitorCallback(BaseCallback):
                 'time': elapsed
             })
             
-            cpu_percent = psutil.cpu_percent(interval=0.05)
+            cpu_percent = psutil.cpu_percent(interval=0.1)
             self.cpu_history.append({
                 'timestep': total_timesteps,
                 'cpu_percent': cpu_percent,

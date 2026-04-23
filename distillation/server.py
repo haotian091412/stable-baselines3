@@ -304,6 +304,6 @@ if __name__ == '__main__':
     print("=" * 60)
     print("Policy Distillation Tool for Stable-Baselines3")
     print("=" * 60)
-    print(f"Server starting at: http://localhost:8080")
+    print(f"Server starting at: http://localhost:8765")
     print("=" * 60)
-    app.run(host='0.0.0.0', port=8080, debug=False, threaded=True)
+    app.run(host='0.0.0.0', port=8765, debug=False, threaded=True)

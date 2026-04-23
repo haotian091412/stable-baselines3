@@ -181,12 +181,13 @@ class PolicyDistiller:
                     obs_tensor, _ = self.teacher.policy.obs_to_tensor(obs)
                     dist = self.teacher.policy.get_distribution(obs_tensor)
                     if deterministic:
-                        action = dist.get_actions(deterministic=True)
+                        action_tensor = dist.get_actions(deterministic=True)
                     else:
-                        action = dist.get_actions(deterministic=False)
-                    log_prob = dist.log_prob(action)
+                        action_tensor = dist.get_actions(deterministic=False)
+                    log_prob = dist.log_prob(action_tensor)
                     
-                    teacher_actions.append(action.cpu().numpy())
+                    action = action_tensor.cpu().numpy()
+                    teacher_actions.append(action)
                     teacher_log_probs.append(log_prob.cpu().numpy())
                     
                     if hasattr(dist, "distribution"):

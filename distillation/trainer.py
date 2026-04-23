@@ -113,7 +113,7 @@ class TeacherTrainer:
             policy_kwargs=default_policy_kwargs,
             verbose=1,
             device=self.device,
-            tensorboard_log=os.path.join(self.log_dir, "tensorboard"),
+            tensorboard_log=None,
         )
         
         class ProgressCallback(BaseCallback):

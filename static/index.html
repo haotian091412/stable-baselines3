@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VecEnv 并行训练效果对比工具</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+        
+        .header h1 {
+            font-size: 2.5rem;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        .header p {
+            font-size: 1.1rem;
+            opacity: 0.9;
+        }
+        
+        .config-panel {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        
+        .config-panel h2 {
+            font-size: 1.3rem;
+            color: #333;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+        
+        .config-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            align-items: flex-end;
+        }
+        
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        
+        .form-group label {
+            font-weight: 600;
+            color: #555;
+            font-size: 0.9rem;
+        }
+        
+        .form-group input, .form-group select {
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 1rem;
+            min-width: 150px;
+            transition: border-color 0.3s;
+        }
+        
+        .form-group input:focus, .form-group select:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-danger {
+            background: #e74c3c;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #c0392b;
+        }
+        
+        .btn-secondary {
+            background: #95a5a6;
+            color: white;
+        }
+        
+        .btn-secondary:hover {
+            background: #7f8c8d;
+        }
+        
+        .charts-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+            gap: 24px;
+            margin-bottom: 24px;
+        }
+        
+        .chart-card {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        
+        .chart-card h3 {
+            font-size: 1.1rem;
+            color: #333;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+        
+        .status-dot.running {
+            background: #2ecc71;
+            animation: pulse 1.5s infinite;
+        }
+        
+        .status-dot.pending {
+            background: #f39c12;
+        }
+        
+        .status-dot.completed {
+            background: #3498db;
+        }
+        
+        .status-dot.error {
+            background: #e74c3c;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .chart-container {
+            position: relative;
+            height: 300px;
+        }
+        
+        .tasks-panel {
+            background: white;
+            border-radius: 16px;
+            padding: 24px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+        }
+        
+        .tasks-panel h2 {
+            font-size: 1.3rem;
+            color: #333;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #667eea;
+            padding-bottom: 10px;
+        }
+        
+        .task-list {
+            display: grid;
+            gap: 15px;
+        }
+        
+        .task-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 15px 20px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border-left: 4px solid #667eea;
+        }
+        
+        .task-card.subproc {
+            border-left-color: #e74c3c;
+        }
+        
+        .task-info {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        
+        .task-name {
+            font-weight: 600;
+            color: #333;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .task-meta {
+            font-size: 0.85rem;
+            color: #777;
+        }
+        
+        .task-status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        
+        .status-badge.pending { background: #fef3c7; color: #d97706; }
+        .status-badge.running { background: #d1fae5; color: #065f46; }
+        .status-badge.completed { background: #dbeafe; color: #1e40af; }
+        .status-badge.error { background: #fee2e2; color: #991b1b; }
+        .status-badge.stopped { background: #f3f4f6; color: #4b5563; }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 24px;
+        }
+        
+        .stat-card {
+            background: white;
+            border-radius: 12px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.08);
+        }
+        
+        .stat-label {
+            font-size: 0.9rem;
+            color: #777;
+            margin-bottom: 8px;
+        }
+        
+        .stat-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+            color: #667eea;
+        }
+        
+        .stat-value.dummy { color: #667eea; }
+        .stat-value.subproc { color: #e74c3c; }
+        
+        .legend {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            margin-top: 10px;
+            flex-wrap: wrap;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.9rem;
+            color: #555;
+        }
+        
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+        
+        .legend-color.dummy { background: rgba(102, 126, 234, 0.8); }
+        .legend-color.subproc { background: rgba(231, 76, 60, 0.8); }
+        
+        .auto-refresh {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 50px;
+            height: 26px;
+        }
+        
+        .switch input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+        
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 26px;
+        }
+        
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 20px;
+            width: 20px;
+            left: 3px;
+            bottom: 3px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        
+        input:checked + .slider {
+            background-color: #667eea;
+        }
+        
+        input:checked + .slider:before {
+            transform: translateX(24px);
+        }
+        
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+        }
+        
+        .empty-state svg {
+            width: 80px;
+            height: 80px;
+            margin-bottom: 20px;
+            opacity: 0.5;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #e0e0e0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 10px;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            border-radius: 4px;
+            transition: width 0.3s;
+        }
+        
+        .action-buttons {
+            display: flex;
+            gap: 10px;
+        }
+        
+        .btn-small {
+            padding: 6px 12px;
+            font-size: 0.85rem;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>VecEnv 并行训练效果对比工具</h1>
+            <p>对比 DummyVecEnv（单线程）与 SubprocVecEnv（多进程）的训练性能</p>
+        </div>
+        
+        <div class="config-panel">
+            <h2>训练配置</h2>
+            <div class="config-row">
+                <div class="form-group">
+                    <label>环境数量 (n_envs)</label>
+                    <input type="number" id="n_envs" value="4" min="1" max="32">
+                </div>
+                <div class="form-group">
+                    <label>总步数</label>
+                    <input type="number" id="total_timesteps" value="20000" min="1000" max="1000000">
+                </div>
+                <div class="form-group">
+                    <label>环境名称</label>
+                    <select id="env_name">
+                        <option value="CartPole-v1">CartPole-v1</option>
+                        <option value="Acrobot-v1">Acrobot-v1</option>
+                        <option value="MountainCar-v0">MountainCar-v0</option>
+                        <option value="Pendulum-v1">Pendulum-v1</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>自动刷新</label>
+                    <div class="auto-refresh">
+                        <label class="switch">
+                            <input type="checkbox" id="auto_refresh" checked>
+                            <span class="slider"></span>
+                        </label>
+                        <span id="refresh_status">已启用 (2s)</span>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label style="visibility: hidden;">操作</label>
+                    <button class="btn btn-primary" onclick="startComparison()">开始对比训练</button>
+                </div>
+                <div class="form-group">
+                    <label style="visibility: hidden;">操作</label>
+                    <button class="btn btn-secondary" onclick="clearTasks()">清除已完成</button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div class="stat-label">DummyVecEnv 平均 FPS</div>
+                <div class="stat-value dummy" id="dummy_avg_fps">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">SubprocVecEnv 平均 FPS</div>
+                <div class="stat-value subproc" id="subproc_avg_fps">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">FPS 提升</div>
+                <div class="stat-value" id="fps_improvement">-</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-label">当前运行任务</div>
+                <div class="stat-value" id="running_tasks">0</div>
+            </div>
+        </div>
+        
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3>
+                    <span class="status-dot" id="fps_status_dot"></span>
+                    FPS 对比柱状图
+                </h3>
+                <div class="chart-container">
+                    <canvas id="fpsChart"></canvas>
+                </div>
+                <div class="legend">
+                    <div class="legend-item">
+                        <div class="legend-color dummy"></div>
+                        <span>DummyVecEnv (单线程)</span>
+                    </div>
+                    <div class="legend-item">
+                        <div class="legend-color subproc"></div>
+                        <span>SubprocVecEnv (多进程)</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="chart-card">
+                <h3>
+                    <span class="status-dot" id="reward_status_dot"></span>
+                    Reward 收敛曲线对比
+                </h3>
+                <div class="chart-container">
+                    <canvas id="rewardChart"></canvas>
+                </div>
+            </div>
+            
+            <div class="chart-card">
+                <h3>
+                    <span class="status-dot" id="cpu_status_dot"></span>
+                    CPU 利用率对比
+                </h3>
+                <div class="chart-container">
+                    <canvas id="cpuChart"></canvas>
+                </div>
+            </div>
+            
+            <div class="chart-card">
+                <h3>
+                    <span class="status-dot" id="fps_history_status_dot"></span>
+                    FPS 历史曲线
+                </h3>
+                <div class="chart-container">
+                    <canvas id="fpsHistoryChart"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <div class="tasks-panel">
+            <h2>任务列表</h2>
+            <div id="task_list">
+                <div class="empty-state">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                        <line x1="9" y1="9" x2="15" y2="15"/>
+                        <line x1="15" y1="9" x2="9" y2="15"/>
+                    </svg>
+                    <p>暂无任务，点击"开始对比训练"创建新任务</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        const API_BASE = '/api';
+        
+        let fpsChart, rewardChart, cpuChart, fpsHistoryChart;
+        let refreshInterval = null;
+        
+        function initCharts() {
+            const chartOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top'
+                    }
+                },
+                scales: {
+                    x: {
+                        beginAtZero: true
+                    },
+                    y: {
+                        beginAtZero: true
+                    }
+                }
+            };
+            
+            fpsChart = new Chart(document.getElementById('fpsChart'), {
+                type: 'bar',
+                data: {
+                    labels: [],
+                    datasets: []
+                },
+                options: {
+                    ...chartOptions,
+                    plugins: {
+                        ...chartOptions.plugins,
+                        legend: { display: false }
+                    }
+                }
+            });
+            
+            rewardChart = new Chart(document.getElementById('rewardChart'), {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: []
+                },
+                options: {
+                    ...chartOptions,
+                    elements: {
+                        line: {
+                            tension: 0.4
+                        }
+                    }
+                }
+            });
+            
+            cpuChart = new Chart(document.getElementById('cpuChart'), {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: []
+                },
+                options: {
+                    ...chartOptions,
+                    elements: {
+                        line: {
+                            tension: 0.4
+                        }
+                    },
+                    scales: {
+                        ...chartOptions.scales,
+                        y: {
+                            beginAtZero: true,
+                            max: 100
+                        }
+                    }
+                }
+            });
+            
+            fpsHistoryChart = new Chart(document.getElementById('fpsHistoryChart'), {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: []
+                },
+                options: {
+                    ...chartOptions,
+                    elements: {
+                        line: {
+                            tension: 0.4
+                        }
+                    }
+                }
+            });
+        }
+        
+        async function fetchTasks() {
+            try {
+                const response = await fetch(`${API_BASE}/tasks`);
+                const data = await response.json();
+                return data.tasks;
+            } catch (error) {
+                console.error('获取任务失败:', error);
+                return [];
+            }
+        }
+        
+        function updateStats(tasks) {
+            const dummyTasks = tasks.filter(t => t.vecenv_type === 'dummy');
+            const subprocTasks = tasks.filter(t => t.vecenv_type === 'subproc');
+            
+            const dummyAvgFps = dummyTasks.length > 0 ? 
+                Math.round(dummyTasks.reduce((sum, t) => sum + (t.summary.avg_fps || 0), 0) / dummyTasks.length) : '-';
+            const subprocAvgFps = subprocTasks.length > 0 ? 
+                Math.round(subprocTasks.reduce((sum, t) => sum + (t.summary.avg_fps || 0), 0) / subprocTasks.length) : '-';
+            
+            document.getElementById('dummy_avg_fps').textContent = dummyAvgFps === '-' ? '-' : dummyAvgFps.toLocaleString();
+            document.getElementById('subproc_avg_fps').textContent = subprocAvgFps === '-' ? '-' : subprocAvgFps.toLocaleString();
+            
+            if (typeof dummyAvgFps === 'number' && typeof subprocAvgFps === 'number' && dummyAvgFps > 0) {
+                const improvement = ((subprocAvgFps - dummyAvgFps) / dummyAvgFps * 100).toFixed(1);
+                document.getElementById('fps_improvement').textContent = improvement + '%';
+                document.getElementById('fps_improvement').style.color = improvement > 0 ? '#2ecc71' : '#e74c3c';
+            } else {
+                document.getElementById('fps_improvement').textContent = '-';
+                document.getElementById('fps_improvement').style.color = '#667eea';
+            }
+            
+            const runningCount = tasks.filter(t => t.status === 'running').length;
+            document.getElementById('running_tasks').textContent = runningCount;
+            
+            updateStatusDots(tasks);
+        }
+        
+        function updateStatusDots(tasks) {
+            const hasRunning = tasks.some(t => t.status === 'running');
+            const dots = ['fps_status_dot', 'reward_status_dot', 'cpu_status_dot', 'fps_history_status_dot'];
+            
+            dots.forEach(dotId => {
+                const dot = document.getElementById(dotId);
+                if (hasRunning) {
+                    dot.className = 'status-dot running';
+                } else if (tasks.length > 0) {
+                    dot.className = 'status-dot completed';
+                } else {
+                    dot.className = 'status-dot';
+                }
+            });
+        }
+        
+        function updateCharts(tasks) {
+            const dummyTasks = tasks.filter(t => t.vecenv_type === 'dummy');
+            const subprocTasks = tasks.filter(t => t.vecenv_type === 'subproc');
+            
+            const fpsLabels = [];
+            const fpsDummyData = [];
+            const fpsSubprocData = [];
+            
+            for (let i = 0; i < Math.max(dummyTasks.length, subprocTasks.length); i++) {
+                if (dummyTasks[i]) {
+                    fpsLabels.push(`Dummy ${dummyTasks[i].n_envs}envs`);
+                    fpsDummyData.push(dummyTasks[i].summary.avg_fps || 0);
+                } else {
+                    fpsDummyData.push(0);
+                }
+                
+                if (subprocTasks[i]) {
+                    if (!dummyTasks[i]) {
+                        fpsLabels.push(`Subproc ${subprocTasks[i].n_envs}envs`);
+                    }
+                    fpsSubprocData.push(subprocTasks[i].summary.avg_fps || 0);
+                } else {
+                    fpsSubprocData.push(0);
+                }
+            }
+            
+            fpsChart.data.labels = fpsLabels.length > 0 ? fpsLabels : ['暂无数据'];
+            fpsChart.data.datasets = [
+                {
+                    label: 'DummyVecEnv',
+                    data: fpsDummyData.length > 0 ? fpsDummyData : [0],
+                    backgroundColor: 'rgba(102, 126, 234, 0.8)',
+                    borderColor: 'rgba(102, 126, 234, 1)',
+                    borderWidth: 1
+                },
+                {
+                    label: 'SubprocVecEnv',
+                    data: fpsSubprocData.length > 0 ? fpsSubprocData : [0],
+                    backgroundColor: 'rgba(231, 76, 60, 0.8)',
+                    borderColor: 'rgba(231, 76, 60, 1)',
+                    borderWidth: 1
+                }
+            ];
+            fpsChart.update();
+            
+            updateLineChartWithTasks(rewardChart, 'reward_history', 'mean_reward', 'Mean Reward');
+            updateLineChartWithTasks(cpuChart, 'cpu_history', 'cpu_percent', 'CPU %');
+            updateLineChartWithTasks(fpsHistoryChart, 'fps_history', 'fps', 'FPS');
+        }
+        
+        function updateLineChartWithTasks(chart, historyKey, valueKey, label) {
+            const datasets = [];
+            const allLabels = new Set();
+            
+            const tasks = window.currentTasks || [];
+            
+            tasks.forEach(task => {
+                const history = task.metrics[historyKey] || [];
+                const data = [];
+                
+                history.forEach(item => {
+                    const label = item.timestep.toString();
+                    allLabels.add(label);
+                    data.push({ x: item.timestep, y: item[valueKey] });
+                });
+                
+                if (data.length > 0) {
+                    const color = task.vecenv_type === 'dummy' ? 
+                        'rgba(102, 126, 234, 0.8)' : 'rgba(231, 76, 60, 0.8)';
+                    const borderColor = task.vecenv_type === 'dummy' ? 
+                        'rgba(102, 126, 234, 1)' : 'rgba(231, 76, 60, 1)';
+                    
+                    datasets.push({
+                        label: `${task.vecenv_type === 'dummy' ? 'Dummy' : 'Subproc'} (${task.n_envs}envs) [${task.status}]`,
+                        data: data,
+                        borderColor: borderColor,
+                        backgroundColor: color,
+                        fill: false,
+                        tension: 0.4,
+                        pointRadius: 2,
+                        borderWidth: 2
+                    });
+                }
+            });
+            
+            chart.data.datasets = datasets;
+            chart.update();
+        }
+        
+        function updateTaskList(tasks) {
+            const taskListEl = document.getElementById('task_list');
+            
+            if (tasks.length === 0) {
+                taskListEl.innerHTML = `
+                    <div class="empty-state">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                            <line x1="9" y1="9" x2="15" y2="15"/>
+                            <line x1="15" y1="9" x2="9" y2="15"/>
+                        </svg>
+                        <p>暂无任务，点击"开始对比训练"创建新任务</p>
+                    </div>
+                `;
+                return;
+            }
+            
+            let html = '<div class="task-list">';
+            
+            tasks.forEach(task => {
+                const progress = task.metrics.current_timestep / task.total_timesteps * 100;
+                const envClass = task.vecenv_type === 'subproc' ? 'subproc' : '';
+                
+                html += `
+                    <div class="task-card ${envClass}">
+                        <div class="task-info">
+                            <div class="task-name">
+                                <span class="status-dot ${task.status}"></span>
+                                ${task.vecenv_type === 'dummy' ? 'DummyVecEnv (单线程)' : 'SubprocVecEnv (多进程)'}
+                            </div>
+                            <div class="task-meta">
+                                环境数: ${task.n_envs} | 
+                                总步数: ${task.total_timesteps.toLocaleString()} | 
+                                环境: ${task.env_name}
+                            </div>
+                            ${task.status === 'running' ? `
+                                <div class="progress-bar">
+                                    <div class="progress-fill" style="width: ${Math.min(progress, 100)}%"></div>
+                                </div>
+                                <div class="task-meta">进度: ${task.metrics.current_timestep.toLocaleString()} / ${task.total_timesteps.toLocaleString()}</div>
+                            ` : ''}
+                            ${task.status === 'completed' ? `
+                                <div class="task-meta">
+                                    平均 FPS: ${Math.round(task.summary.avg_fps).toLocaleString()} | 
+                                    最终 Reward: ${task.summary.final_reward.toFixed(2)} | 
+                                    平均 CPU: ${task.summary.avg_cpu.toFixed(1)}%
+                                </div>
+                            ` : ''}
+                            ${task.error ? `<div class="task-meta" style="color: #e74c3c;">错误: ${task.error}</div>` : ''}
+                        </div>
+                        <div class="task-status">
+                            <span class="status-badge ${task.status}">${task.status}</span>
+                            ${task.status === 'running' ? `
+                                <div class="action-buttons">
+                                    <button class="btn btn-danger btn-small" onclick="stopTask('${task.task_id}')">停止</button>
+                                </div>
+                            ` : ''}
+                        </div>
+                    </div>
+                `;
+            });
+            
+            html += '</div>';
+            taskListEl.innerHTML = html;
+        }
+        
+        async function refreshData() {
+            const tasks = await fetchTasks();
+            window.currentTasks = tasks;
+            
+            updateStats(tasks);
+            updateCharts(tasks);
+            updateTaskList(tasks);
+        }
+        
+        async function startComparison() {
+            const n_envs = parseInt(document.getElementById('n_envs').value);
+            const total_timesteps = parseInt(document.getElementById('total_timesteps').value);
+            const env_name = document.getElementById('env_name').value;
+            
+            try {
+                const response = await fetch(`${API_BASE}/tasks/compare`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        n_envs: n_envs,
+                        total_timesteps: total_timesteps,
+                        env_name: env_name
+                    })
+                });
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    console.log('对比任务已创建:', data);
+                    await refreshData();
+                } else {
+                    const error = await response.json();
+                    alert('创建任务失败: ' + (error.error || '未知错误'));
+                }
+            } catch (error) {
+                console.error('创建任务失败:', error);
+                alert('创建任务失败: ' + error.message);
+            }
+        }
+        
+        async function stopTask(taskId) {
+            try {
+                const response = await fetch(`${API_BASE}/tasks/${taskId}/stop`, {
+                    method: 'POST'
+                });
+                
+                if (response.ok) {
+                    await refreshData();
+                }
+            } catch (error) {
+                console.error('停止任务失败:', error);
+            }
+        }
+        
+        async function clearTasks() {
+            try {
+                const response = await fetch(`${API_BASE}/tasks/clear`, {
+                    method: 'POST'
+                });
+                
+                if (response.ok) {
+                    await refreshData();
+                }
+            } catch (error) {
+                console.error('清除任务失败:', error);
+            }
+        }
+        
+        function toggleAutoRefresh() {
+            const checkbox = document.getElementById('auto_refresh');
+            const statusEl = document.getElementById('refresh_status');
+            
+            if (checkbox.checked) {
+                statusEl.textContent = '已启用 (2s)';
+                if (!refreshInterval) {
+                    refreshInterval = setInterval(refreshData, 2000);
+                }
+            } else {
+                statusEl.textContent = '已禁用';
+                if (refreshInterval) {
+                    clearInterval(refreshInterval);
+                    refreshInterval = null;
+                }
+            }
+        }
+        
+        document.addEventListener('DOMContentLoaded', () => {
+            initCharts();
+            refreshData();
+            
+            const checkbox = document.getElementById('auto_refresh');
+            checkbox.addEventListener('change', toggleAutoRefresh);
+            
+            if (checkbox.checked) {
+                refreshInterval = setInterval(refreshData, 2000);
+            }
+        });
+    </script>
+</body>
+</html>

@@ -31,7 +31,7 @@ class RewardLoggingCallback(BaseCallback):
                             episode_reward = float(episode_info["r"])
                             self.episode_rewards.append(episode_reward)
                             self.reward_history.append({
-                                "timestep": self.num_timesteps,
+                                "timestep": int(self.num_timesteps),
                                 "reward": episode_reward,
                                 "type": "teacher_train"
                             })

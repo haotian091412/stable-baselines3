@@ -5,7 +5,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from flask import Flask, jsonify, render_template, request, send_from_directory
@@ -13,6 +13,25 @@ from flask_cors import CORS
 
 from .distiller import PolicyDistiller
 from .trainer import TeacherTrainer
+
+
+def convert_to_json_serializable(obj: Any) -> Any:
+    """Convert numpy types and other non-serializable objects to native Python types."""
+    if isinstance(obj, dict):
+        return {k: convert_to_json_serializable(v) for k, v in obj.items()}
+    elif isinstance(obj, list):
+        return [convert_to_json_serializable(item) for item in obj]
+    elif isinstance(obj, tuple):
+        return tuple(convert_to_json_serializable(item) for item in obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    elif isinstance(obj, (np.int64, np.int32, np.int16, np.int8)):
+        return int(obj)
+    elif isinstance(obj, (np.float64, np.float32, np.float16)):
+        return float(obj)
+    elif isinstance(obj, np.bool_):
+        return bool(obj)
+    return obj
 
 
 @dataclass
@@ -199,7 +218,7 @@ def get_status():
 def get_teacher_rewards():
     """Get teacher training rewards."""
     return jsonify({
-        "rewards": training_state.teacher_rewards,
+        "rewards": convert_to_json_serializable(training_state.teacher_rewards),
     })
 
 
@@ -207,7 +226,7 @@ def get_teacher_rewards():
 def get_student_rewards():
     """Get student evaluation rewards."""
     return jsonify({
-        "rewards": training_state.student_rewards,
+        "rewards": convert_to_json_serializable(training_state.student_rewards),
     })
 
 
@@ -215,7 +234,7 @@ def get_student_rewards():
 def get_loss_history():
     """Get student training loss history."""
     return jsonify({
-        "losses": training_state.loss_history,
+        "losses": convert_to_json_serializable(training_state.loss_history),
     })
 
 
@@ -223,7 +242,7 @@ def get_loss_history():
 def get_action_comparisons():
     """Get action comparisons between teacher and student."""
     return jsonify({
-        "comparisons": training_state.action_comparisons,
+        "comparisons": convert_to_json_serializable(training_state.action_comparisons),
     })
 
 

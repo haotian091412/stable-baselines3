@@ -4,7 +4,26 @@ import gymnasium as gym
 from typing import Dict, Optional, List
 from stable_baselines3 import PPO
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
-from comparison_tool.monitor_callback import TrainingMonitorCallback
+
+
+def make_env_fn(env_name: str):
+    def _init():
+        return gym.make(env_name)
+    return _init
+
+
+class TrainingMetrics:
+    def __init__(self):
+        self.fps_history = []
+        self.reward_history = []
+        self.cpu_history = []
+        self.current_timestep = 0
+        
+    def update(self, fps_data: List[Dict], reward_data: List[Dict], cpu_data: List[Dict], timestep: int):
+        self.fps_history = fps_data
+        self.reward_history = reward_data
+        self.cpu_history = cpu_data
+        self.current_timestep = timestep
 
 
 class TrainingTask:
@@ -15,78 +34,27 @@ class TrainingTask:
         self.total_timesteps = total_timesteps
         self.env_name = env_name
         self.status = 'pending'
-        self.model = None
-        self.env = None
-        self.callback = None
-        self.thread = None
         self.error = None
+        self.metrics = TrainingMetrics()
+        self._model_ref = None
+        self._env_ref = None
         
-    def make_env(self):
-        def _init():
-            return gym.make(self.env_name)
-        return _init
-    
-    def create_env(self):
-        env_fns = [self.make_env() for _ in range(self.n_envs)]
-        if self.vecenv_type == 'dummy':
-            self.env = DummyVecEnv(env_fns)
-        elif self.vecenv_type == 'subproc':
-            self.env = SubprocVecEnv(env_fns)
-        else:
-            raise ValueError(f"Unknown vecenv type: {self.vecenv_type}")
-    
-    def run(self):
-        try:
-            self.status = 'running'
-            self.create_env()
-            self.callback = TrainingMonitorCallback()
-            
-            self.model = PPO(
-                'MlpPolicy',
-                self.env,
-                verbose=0,
-                n_steps=128,
-                batch_size=64,
-                n_epochs=4,
-            )
-            
-            self.model.learn(
-                total_timesteps=self.total_timesteps,
-                callback=self.callback,
-                progress_bar=False
-            )
-            
-            self.status = 'completed'
-        except Exception as e:
-            self.status = 'error'
-            self.error = str(e)
-            import traceback
-            traceback.print_exc()
-        finally:
-            if self.env:
-                self.env.close()
-    
-    def get_metrics(self) -> Dict:
-        if self.callback:
-            return self.callback.get_metrics()
-        return {
-            'fps_history': [],
-            'reward_history': [],
-            'cpu_history': [],
-            'current_timestep': 0
-        }
-    
     def get_summary(self) -> Dict:
-        metrics = self.get_metrics()
+        metrics_data = {
+            'fps_history': self.metrics.fps_history,
+            'reward_history': self.metrics.reward_history,
+            'cpu_history': self.metrics.cpu_history,
+            'current_timestep': self.metrics.current_timestep
+        }
         
-        fps_values = [f['fps'] for f in metrics['fps_history']] if metrics['fps_history'] else [0]
+        fps_values = [f['fps'] for f in metrics_data['fps_history']] if metrics_data['fps_history'] else [0]
         avg_fps = sum(fps_values) / len(fps_values) if fps_values else 0
         max_fps = max(fps_values) if fps_values else 0
         
-        cpu_values = [c['cpu_percent'] for c in metrics['cpu_history']] if metrics['cpu_history'] else [0]
+        cpu_values = [c['cpu_percent'] for c in metrics_data['cpu_history']] if metrics_data['cpu_history'] else [0]
         avg_cpu = sum(cpu_values) / len(cpu_values) if cpu_values else 0
         
-        reward_values = [r['mean_reward'] for r in metrics['reward_history']] if metrics['reward_history'] else [0]
+        reward_values = [r['mean_reward'] for r in metrics_data['reward_history']] if metrics_data['reward_history'] else [0]
         final_reward = reward_values[-1] if reward_values else 0
         
         return {
@@ -96,7 +64,7 @@ class TrainingTask:
             'total_timesteps': self.total_timesteps,
             'env_name': self.env_name,
             'status': self.status,
-            'metrics': metrics,
+            'metrics': metrics_data,
             'summary': {
                 'avg_fps': avg_fps,
                 'max_fps': max_fps,
@@ -105,6 +73,119 @@ class TrainingTask:
             },
             'error': self.error
         }
+
+
+def run_training(task: TrainingTask):
+    import time
+    import psutil
+    import numpy as np
+    from stable_baselines3.common.callbacks import BaseCallback
+    
+    class MonitorCallback(BaseCallback):
+        def __init__(self, metrics: TrainingMetrics, verbose: int = 0):
+            super().__init__(verbose)
+            self.metrics = metrics
+            self.start_time = None
+            self.last_timesteps = 0
+            self._fps_history = []
+            self._reward_history = []
+            self._cpu_history = []
+            
+        def _on_training_start(self) -> None:
+            self.start_time = time.time()
+            self.last_timesteps = 0
+            
+        def _on_step(self) -> bool:
+            current_time = time.time()
+            elapsed = current_time - self.start_time
+            
+            if elapsed > 0:
+                total_timesteps = self.num_timesteps
+                fps = (total_timesteps - self.last_timesteps) / elapsed if elapsed > 0 else 0
+                self._fps_history.append({
+                    'timestep': total_timesteps,
+                    'fps': fps,
+                    'time': elapsed
+                })
+                
+                cpu_percent = psutil.cpu_percent(interval=0.1)
+                self._cpu_history.append({
+                    'timestep': total_timesteps,
+                    'cpu_percent': cpu_percent,
+                    'time': elapsed
+                })
+                
+                self.last_timesteps = total_timesteps
+                self.start_time = current_time
+                
+                self.metrics.update(
+                    self._fps_history,
+                    self._reward_history,
+                    self._cpu_history,
+                    total_timesteps
+                )
+                
+            return True
+        
+        def _on_rollout_end(self) -> None:
+            if hasattr(self.model, 'ep_info_buffer') and self.model.ep_info_buffer:
+                ep_rews = [ep_info['r'] for ep_info in self.model.ep_info_buffer]
+                if ep_rews:
+                    mean_reward = np.mean(ep_rews)
+                    self._reward_history.append({
+                        'timestep': self.num_timesteps,
+                        'mean_reward': float(mean_reward)
+                    })
+                    
+                    self.metrics.update(
+                        self._fps_history,
+                        self._reward_history,
+                        self._cpu_history,
+                        self.num_timesteps
+                    )
+    
+    try:
+        task.status = 'running'
+        
+        env_fns = [make_env_fn(task.env_name) for _ in range(task.n_envs)]
+        
+        if task.vecenv_type == 'dummy':
+            env = DummyVecEnv(env_fns)
+        elif task.vecenv_type == 'subproc':
+            env = SubprocVecEnv(env_fns, start_method='forkserver')
+        else:
+            raise ValueError(f"Unknown vecenv type: {task.vecenv_type}")
+        
+        callback = MonitorCallback(task.metrics)
+        
+        model = PPO(
+            'MlpPolicy',
+            env,
+            verbose=0,
+            n_steps=128,
+            batch_size=64,
+            n_epochs=4,
+        )
+        
+        model.learn(
+            total_timesteps=task.total_timesteps,
+            callback=callback,
+            progress_bar=False
+        )
+        
+        env.close()
+        task.status = 'completed'
+        
+    except Exception as e:
+        task.status = 'error'
+        task.error = str(e)
+        import traceback
+        traceback.print_exc()
+        try:
+            if 'env' in locals():
+                env.close()
+        except:
+            pass
 
 
 class TrainManager:
@@ -130,9 +211,8 @@ class TrainManager:
             if task.status != 'pending':
                 return False
             
-            thread = threading.Thread(target=task.run)
+            thread = threading.Thread(target=run_training, args=(task,))
             thread.daemon = True
-            task.thread = thread
             thread.start()
             
             return True

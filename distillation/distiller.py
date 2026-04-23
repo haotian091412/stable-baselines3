@@ -440,10 +440,24 @@ class PolicyDistiller:
             else:
                 action_match = bool(np.allclose(teacher_action, student_action, atol=0.1))
             
+            def convert_to_native(val):
+                if hasattr(val, 'item'):
+                    return val.item()
+                if isinstance(val, np.ndarray):
+                    return val.tolist()
+                if isinstance(val, (np.int64, np.int32, np.int16)):
+                    return int(val)
+                if isinstance(val, (np.float64, np.float32, np.float16)):
+                    return float(val)
+                return val
+            
+            t_action = teacher_action[0] if len(teacher_action.shape) > 0 else teacher_action
+            s_action = student_action[0] if len(student_action.shape) > 0 else student_action
+            
             self.action_comparisons.append({
                 "step": step,
-                "teacher_action": teacher_action[0] if len(teacher_action.shape) > 0 else teacher_action,
-                "student_action": student_action[0] if len(student_action.shape) > 0 else student_action,
+                "teacher_action": convert_to_native(t_action),
+                "student_action": convert_to_native(s_action),
                 "match": action_match,
             })
             
